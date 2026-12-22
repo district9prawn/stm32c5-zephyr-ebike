@@ -1,0 +1,9 @@
+{
+  "clangd.arguments": [
+    "--compile-commands-dir=${workspaceFolder}/build",
+    "--query-driver=/home/glai/zephyr-sdk-*/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-*"
+  ],
+  "terminal.integrated.env.linux": {
+    "PATH": "${env:PATH}:/opt/SEGGER/JLink_Linux_V1014_x86_64"
+  }
+}

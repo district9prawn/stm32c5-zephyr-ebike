@@ -1,0 +1,24 @@
+identifier: weact_stm32c552_core
+name: WeAct Studio STM32C552 Core Board
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - adc
+  - can
+  - crc
+  - dac
+  - entropy
+  - gpio
+  - i2c
+  - pwm
+  - rtc
+  - spi
+  - uart
+  - usbd
+  - watchdog
+ram: 128
+flash: 512
+vendor: weact

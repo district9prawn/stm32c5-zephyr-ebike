@@ -1,0 +1,6 @@
+board:
+  name: weact_stm32c552_core
+  full_name: WeAct Studio STM32C552 Core Board
+  vendor: weact
+  socs:
+    - name: stm32c552xx
