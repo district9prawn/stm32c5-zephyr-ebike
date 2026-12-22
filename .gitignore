@@ -20,6 +20,9 @@ __pycache__/
 # C/C++ language server caches (clangd)
 .cache/
 
+# Local datasheets and reference manuals
+datasheets/
+
 # Debug / tool logs & history
 *.log
 .gdb_history

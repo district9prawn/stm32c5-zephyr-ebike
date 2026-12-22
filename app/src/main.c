@@ -14,6 +14,7 @@
 #include <stm32_ll_rcc.h>
 #include <stm32_ll_tim.h>
 
+#include "boot_mgr.h"
 #include "cyphal_can.h"
 
 /* 1000 msec = 1 sec */
@@ -164,8 +165,13 @@ static void tim1_init(void)
 int main(void)
 {
 	int ret;
+	int cyphal_init_ret;
 	bool led_state = true;
 	uint32_t uptime_sec = 0U;
+
+	/* Take over trial/runtime IWDG early and inspect active dual-bank metadata */
+	(void)boot_mgr_init();
+	boot_mgr_feed_watchdog();
 
 	if (!gpio_is_ready_dt(&led)) {
 		return 0;
@@ -196,17 +202,19 @@ int main(void)
 	LL_TIM_EnableCounter(TIM1);
 
 	/* Initialize OpenCyphal CAN-FD (1 Mbps / 8 Mbps) and run boot loopback self-tests */
-	ret = cyphal_can_init(CYPHAL_CAN_DEFAULT_LOOPBACK);
-	if (ret == 0) {
+	cyphal_init_ret = cyphal_can_init(CYPHAL_CAN_DEFAULT_LOOPBACK);
+	if (cyphal_init_ret == 0) {
 		cyphal_boot_selftest_result = cyphal_can_run_loopback_selftest();
 		cyphal_shell_boot_selftest_result = cyphal_can_run_shell_loopback_selftest();
 		cyphal_can_print_status();
 	} else {
-		printf("CYPHAL init failed (%d)\n", ret);
+		printf("CYPHAL init failed (%d)\n", cyphal_init_ret);
 	}
 
 	while (1) {
 		struct cyphal_can_stats can_stats;
+
+		boot_mgr_feed_watchdog();
 
 		ret = gpio_pin_toggle_dt(&led);
 		if (ret < 0) {
@@ -218,6 +226,25 @@ int main(void)
 		/* Publish 1 Hz OpenCyphal uavcan.node.Heartbeat.1.0 (verified via loopback) */
 		(void)cyphal_can_publish_heartbeat(uptime_sec++, 0U, 0U, 0U);
 		cyphal_can_get_stats(&can_stats);
+
+		/*
+		 * Confirm active TRIAL image once critical subsystems are healthy:
+		 *  - main loop progressed (uptime_sec >= 2)
+		 *  - ADC1/TIM1 sensor sampling active (adc1_irq_count > 0)
+		 *  - FDCAN initialized and bus not BUS_OFF
+		 *  - motor-output inhibit placeholder active
+		 */
+		if (boot_mgr_is_active_trial() && (uptime_sec >= 2U)) {
+			struct boot_health_checks health = {
+				.tasks_ok = true,
+				.motor_inhibited_ok = true,
+				.sensors_ok = (adc1_irq_count > 0U),
+				.can_init_ok = (cyphal_init_ret == 0),
+				.bus_health_ok = (can_stats.bus_state != CAN_STATE_BUS_OFF) &&
+						 (can_stats.bus_state != CAN_STATE_STOPPED),
+			};
+			(void)boot_mgr_try_confirm(&health);
+		}
 
 		printf("LED:%s | ADC1:%ld (irq:%lu) | CAN-FD tx:%lu rx:%lu hb:%lu/%lu err:%lu\n",
 		       led_state ? "ON" : "OFF",

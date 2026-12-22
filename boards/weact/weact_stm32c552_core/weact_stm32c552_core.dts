@@ -17,6 +17,7 @@
 		zephyr,shell-uart = &usart1;
 		zephyr,sram = &sram1;
 		zephyr,flash = &flash0;
+		zephyr,code-partition = &active_app_partition;
 		zephyr,canbus = &fdcan1;
 	};
 
@@ -158,28 +159,40 @@ zephyr_udc0: &usb {
 		#address-cells = <1>;
 		#size-cells = <1>;
 
-		boot_partition: partition@0 {
+		active_boot_partition: partition@0 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x00000000 DT_SIZE_K(48)>;
-			label = "mcuboot";
+			reg = <0x00000000 DT_SIZE_K(8)>;
+			label = "active-boot";
 		};
 
-		slot0_partition: partition@c000 {
+		active_app_partition: partition@2000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x0000c000 DT_SIZE_K(216)>;
-			label = "image-0";
+			reg = <0x00002000 DT_SIZE_K(240)>;
+			label = "active-app";
 		};
 
-		slot1_partition: partition@42000 {
+		active_meta_partition: partition@3e000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x00042000 DT_SIZE_K(224)>;
-			label = "image-1";
+			reg = <0x0003e000 DT_SIZE_K(8)>;
+			label = "active-meta";
 		};
 
-		storage_partition: partition@7a000 {
+		inactive_boot_partition: partition@40000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x0007a000 DT_SIZE_K(24)>;
-			label = "storage";
+			reg = <0x00040000 DT_SIZE_K(8)>;
+			label = "inactive-boot";
+		};
+
+		inactive_app_partition: partition@42000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00042000 DT_SIZE_K(240)>;
+			label = "inactive-app";
+		};
+
+		inactive_meta_partition: partition@7e000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x0007e000 DT_SIZE_K(8)>;
+			label = "inactive-meta";
 		};
 	};
 };

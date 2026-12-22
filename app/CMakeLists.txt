@@ -9,13 +9,16 @@ project(ebike)
 
 target_include_directories(app PRIVATE
 	src
+	../common
 	third_party/o1heap
 	third_party/libcanard
 )
 
 target_sources(app PRIVATE
 	src/main.c
+	src/boot_mgr.c
 	src/cyphal_can.c
+	src/cyphal_ota.c
 	src/cyphal_shell.c
 	third_party/o1heap/o1heap.c
 	third_party/libcanard/canard.c

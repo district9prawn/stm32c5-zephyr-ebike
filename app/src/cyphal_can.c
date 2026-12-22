@@ -3,6 +3,7 @@
  */
 
 #include "cyphal_can.h"
+#include "cyphal_ota.h"
 #include "cyphal_shell.h"
 
 #include <errno.h>
@@ -56,6 +57,8 @@ static struct CanardRxSubscription sub_heartbeat;
 static struct CanardRxSubscription sub_loopback_test;
 static struct CanardRxSubscription sub_custom_msg;
 static struct CanardRxSubscription sub_shell_service;
+static struct CanardRxSubscription sub_exec_cmd_service;
+static struct CanardRxSubscription sub_file_read_resp;
 
 static uint8_t heartbeat_tid;
 static uint8_t test_tid;
@@ -398,6 +401,18 @@ static void cyphal_handle_rx_transfer_locked(const struct CanardRxTransfer *cons
 						   cyphal_now_usec(),
 						   &cyphal_shell_tx_frames_expired);
 	}
+
+	/* OpenCyphal uavcan.node.ExecuteCommand.1.3 (firmware update trigger) */
+	if (transfer->metadata.transfer_kind == CanardTransferKindRequest &&
+	    transfer->metadata.port_id == CYPHAL_SERVICE_EXECUTE_COMMAND) {
+		cyphal_ota_handle_exec_cmd_locked(transfer, cyphal_now_usec());
+	}
+
+	/* OpenCyphal uavcan.file.Read.1.1 response (firmware chunk) */
+	if (transfer->metadata.transfer_kind == CanardTransferKindResponse &&
+	    transfer->metadata.port_id == CYPHAL_SERVICE_FILE_READ) {
+		cyphal_ota_handle_file_read_resp_locked(transfer);
+	}
 }
 
 static void cyphal_process_rx_frame_locked(const struct cyphal_rx_msg *const msg)
@@ -490,6 +505,40 @@ static int cyphal_subscribe_subject(CanardPortID subject_id,
 	fid = can_add_rx_filter(can_dev, cyphal_can_rx_isr_cb, NULL, &zfilter);
 	if (fid < 0) {
 		(void)canardRxUnsubscribe(&canard_ins, CanardTransferKindMessage, subject_id);
+		return fid;
+	}
+
+	return 0;
+}
+
+static int cyphal_subscribe_service_response(CanardPortID service_id,
+					     size_t extent,
+					     struct CanardRxSubscription *sub)
+{
+	struct CanardFilter cfilter;
+	struct can_filter zfilter = { 0 };
+	int8_t sub_res;
+	int fid;
+
+	sub_res = canardRxSubscribe(&canard_ins,
+				    CanardTransferKindResponse,
+				    service_id,
+				    extent,
+				    CANARD_DEFAULT_TRANSFER_ID_TIMEOUT_USEC,
+				    sub);
+	if (sub_res < 0) {
+		return -EINVAL;
+	}
+
+	/* Hardware filter matches ONLY Service responses addressed to canard_ins.node_id */
+	cfilter = canardMakeFilterForService(service_id, canard_ins.node_id);
+	zfilter.id = cfilter.extended_can_id;
+	zfilter.mask = cfilter.extended_mask;
+	zfilter.flags = CAN_FILTER_IDE;
+
+	fid = can_add_rx_filter(can_dev, cyphal_can_rx_isr_cb, NULL, &zfilter);
+	if (fid < 0) {
+		(void)canardRxUnsubscribe(&canard_ins, CanardTransferKindResponse, service_id);
 		return fid;
 	}
 
@@ -623,6 +672,16 @@ int cyphal_can_init(bool loopback_mode)
 		return err;
 	}
 
+	err = cyphal_ota_init(&cyphal_lock,
+			      &cyphal_event_sem,
+			      &canard_ins,
+			      &canard_tx_queue,
+			      &cyphal_tx_frames_expired);
+	if (err != 0) {
+		printf("CYPHAL: cyphal_ota_init failed (%d)\n", err);
+		return err;
+	}
+
 	/* Subscribe to subjects and program FDCAN hardware acceptance filters */
 	err = cyphal_subscribe_subject(CYPHAL_SUBJECT_HEARTBEAT,
 				       CYPHAL_HEARTBEAT_PAYLOAD_SIZE,
@@ -653,6 +712,22 @@ int cyphal_can_init(bool loopback_mode)
 					       &sub_shell_service);
 	if (err != 0) {
 		printf("CYPHAL: subscribe shell service failed (%d)\n", err);
+		return err;
+	}
+
+	err = cyphal_subscribe_service_request(CYPHAL_SERVICE_EXECUTE_COMMAND,
+					       CYPHAL_OTA_EXEC_REQ_MAX_EXTENT,
+					       &sub_exec_cmd_service);
+	if (err != 0) {
+		printf("CYPHAL: subscribe ExecuteCommand failed (%d)\n", err);
+		return err;
+	}
+
+	err = cyphal_subscribe_service_response(CYPHAL_SERVICE_FILE_READ,
+						CYPHAL_OTA_FILE_READ_RESP_EXTENT,
+						&sub_file_read_resp);
+	if (err != 0) {
+		printf("CYPHAL: subscribe file.Read response failed (%d)\n", err);
 		return err;
 	}
 
